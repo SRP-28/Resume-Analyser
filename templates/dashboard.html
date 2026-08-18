@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — {{ data.filename }} | Resume Analyzer</title>
+  <meta name="description" content="Resume analysis results for {{ data.filename }}. Score: {{ data.resume_score }}/100, ATS: {{ data.ats_score }}%." />
+  <style>html,body{background:#111111;color:#e8e8e8;margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}</style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📊</text></svg>" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <a href="{{ url_for('index') }}" class="navbar-brand">
+    <div class="navbar-logo">📄</div>
+    <span>Resume Analyzer</span>
+  </a>
+  <ul class="navbar-links">
+    <li><a href="{{ url_for('index') }}">← New Analysis</a></li>
+  </ul>
+</nav>
+
+<main class="page-container">
+
+  <!-- Header -->
+  <div class="dash-header">
+    <div>
+      <h1>Analysis Results</h1>
+      <p class="dash-subtitle">
+        {{ data.filename }} &nbsp;·&nbsp;
+        {{ data.job_role }} &nbsp;·&nbsp;
+        {{ data.created_at }}
+      </p>
+    </div>
+    <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">← Analyze Another</a>
+  </div>
+
+  <!-- Score Cards -->
+  <div class="score-grid">
+
+    <!-- Resume Score -->
+    <div class="score-card">
+      <div class="score-title">Resume Score</div>
+      <div class="score-chart-container">
+        <canvas id="resumeScoreChart"></canvas>
+        <div class="score-overlay">
+          <div class="score-number" id="resumeScoreNum">0</div>
+          <div class="score-max">/ 100</div>
+        </div>
+      </div>
+      <div class="score-label-badge" id="resumeLabel"
+           style="color: {{ score_label.color }}; border-color: {{ score_label.color }}40; background: {{ score_label.color }}12;">
+        {{ score_label.emoji }} {{ score_label.label }}
+      </div>
+    </div>
+
+    <!-- ATS Score -->
+    <div class="score-card">
+      <div class="score-title">ATS Compatibility</div>
+      <div class="score-chart-container">
+        <canvas id="atsScoreChart"></canvas>
+        <div class="score-overlay">
+          <div class="score-number" id="atsScoreNum">0</div>
+          <div class="score-max">%</div>
+        </div>
+      </div>
+      <div class="score-label-badge"
+           style="color: {% if data.ats_score >= 65 %}#22c55e{% elif data.ats_score >= 40 %}#f59e0b{% else %}#ef4444{% endif %};
+                  border-color: {% if data.ats_score >= 65 %}#22c55e40{% elif data.ats_score >= 40 %}#f59e0b40{% else %}#ef444440{% endif %};
+                  background: {% if data.ats_score >= 65 %}#22c55e12{% elif data.ats_score >= 40 %}#f59e0b12{% else %}#ef444412{% endif %};">
+        {% if data.ats_score >= 65 %}✓ ATS Ready
+        {% elif data.ats_score >= 40 %}⚠ Needs Keywords
+        {% else %}✗ Low Match{% endif %}
+      </div>
+    </div>
+
+    <!-- Overall -->
+    <div class="score-card">
+      <div class="score-title">Overall Health</div>
+      <div class="score-chart-container">
+        <canvas id="overallChart"></canvas>
+        <div class="score-overlay">
+          {% set overall = ((data.resume_score + data.ats_score) / 2) | round | int %}
+          <div class="score-number" id="overallNum">0</div>
+          <div class="score-max">/ 100</div>
+        </div>
+      </div>
+      <div class="score-label-badge"
+           style="color: #3b82f6; border-color: #3b82f640; background: #3b82f612;">
+        {% set overall = ((data.resume_score + data.ats_score) / 2) | round | int %}
+        {% if overall >= 75 %}Strong Profile
+        {% elif overall >= 55 %}Good Progress
+        {% else %}Needs Work{% endif %}
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Main Grid -->
+  <div class="dash-grid">
+
+    <!-- Section Breakdown -->
+    <div class="card">
+      <div class="section-title">Section Breakdown</div>
+
+      {% set section_info = {
+        "contact":        {"label": "Contact Information", "icon": "📞"},
+        "summary":        {"label": "Professional Summary", "icon": "📝"},
+        "skills":         {"label": "Skills Section", "icon": "🛠"},
+        "education":      {"label": "Education", "icon": "🎓"},
+        "experience":     {"label": "Work / Internship", "icon": "💼"},
+        "projects":       {"label": "Projects", "icon": "🔧"},
+        "certifications": {"label": "Certifications", "icon": "📜"},
+        "achievements":   {"label": "Achievements", "icon": "🏅"}
+      } %}
+
+      {% for key, info in section_info.items() %}
+      {% set section = score_result.breakdown.get(key, {}) %}
+      <div class="section-item">
+        <div class="section-item-left">
+          <div class="section-status {{ 'status-present' if section.present else 'status-missing' }}">
+            {{ "✓" if section.present else "✗" }}
+          </div>
+          <div>
+            <div class="section-name">{{ info.label }}</div>
+            <div class="progress-bar-wrap" style="width:140px">
+              <div class="progress-bar-fill {{ 'green' if section.present else '' }}" data-width="{{ section.earned / section.weight * 100 if section.weight else 0 }}"></div>
+            </div>
+          </div>
+        </div>
+        <div class="section-pts {{ 'earned' if section.present else '' }}">
+          {{ section.earned }}/{{ section.weight }}
+        </div>
+      </div>
+      {% endfor %}
+
+      <!-- Bonus -->
+      {% if score_result.bonus.bonus_items %}
+      <div style="margin-top:1rem;">
+        <div class="keywords-divider">Bonus Points</div>
+        <div class="bonus-grid">
+          {% for b in score_result.bonus.bonus_items %}
+          {% if b.points > 0 %}
+          <div class="bonus-item">{{ b.label }} (+{{ b.points }})</div>
+          {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Keywords -->
+    <div class="card">
+      <div class="section-title">ATS Keyword Analysis</div>
+      <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:0.5rem;">
+        Role: <strong>{{ data.job_role }}</strong> &middot;
+        {{ ats_result.matched_keywords | length }} / {{ ats_result.total_keywords }} matched
+      </p>
+
+      <div class="progress-bar-wrap" style="margin-bottom:1rem;">
+        <div class="progress-bar-fill {{ 'green' if data.ats_score >= 65 else '' }}" data-width="{{ data.ats_score }}"></div>
+      </div>
+
+      {% if ats_result.matched_keywords %}
+      <div class="keywords-divider">Matched</div>
+      <div class="keywords-list">
+        {% for kw in ats_result.matched_keywords %}
+        <span class="keyword-tag keyword-matched">{{ kw }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if ats_result.missing_keywords %}
+      <div class="keywords-divider">Missing</div>
+      <div class="keywords-list">
+        {% for kw in ats_result.missing_keywords[:16] %}
+        <span class="keyword-tag keyword-missing">{{ kw }}</span>
+        {% endfor %}
+        {% if ats_result.missing_keywords | length > 16 %}
+        <span class="keyword-tag" style="background:var(--bg-hover); color:var(--text-dim); border:1px solid var(--border);">
+          +{{ ats_result.missing_keywords | length - 16 }} more
+        </span>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+  </div>
+
+  <!-- Suggestions -->
+  <div class="suggestions-section">
+    <div class="section-title" style="margin-bottom:0;">Improvement Suggestions</div>
+    <p style="font-size:0.78rem; color:var(--text-dim); margin:0.25rem 0 0;">
+      Prioritized recommendations — tackle high priority items first.
+    </p>
+
+    <div class="suggestions-grid">
+      {% for s in suggestions %}
+      <div class="suggestion-card priority-{{ s.priority }}">
+        <div class="sugg-icon">{{ s.icon }}</div>
+        <div class="sugg-body">
+          <div class="sugg-category">P{{ s.priority }} · {{ s.category }}</div>
+          <div class="sugg-title">{{ s.title }}</div>
+          <div class="sugg-desc">{{ s.description }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Extracted Text -->
+  <details style="margin-top:1.25rem;">
+    <summary style="cursor:pointer; padding:0.8rem 1rem; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius); font-size:0.85rem; font-weight:500; list-style:none; color:var(--text-muted);">
+      View Extracted Text
+      <span style="font-size:0.72rem; color:var(--text-dim);">(first 2000 characters)</span>
+    </summary>
+    <pre style="margin-top:0.5rem; padding:1rem; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius); font-family:'SF Mono','Fira Code',monospace; font-size:0.75rem; color:var(--text-muted); white-space:pre-wrap; word-break:break-word; max-height:350px; overflow-y:auto; line-height:1.7;">{{ data.extracted_text[:2000] if data.extracted_text else 'No text extracted.' }}{% if data.extracted_text and data.extracted_text|length > 2000 %}
+... [truncated]{% endif %}</pre>
+  </details>
+
+</main>
+
+<footer class="footer">
+  Smart Resume Analyzer &copy; 2024 &nbsp;|&nbsp; SkillOrbit Capstone Project &nbsp;|&nbsp; Python Flask + NLP
+</footer>
+
+<script>
+  const RESUME_SCORE = {{ data.resume_score }};
+  const ATS_SCORE    = {{ data.ats_score }};
+  const OVERALL      = Math.round((RESUME_SCORE + ATS_SCORE) / 2);
+  const SCORE_COLOR  = "{{ score_label.color }}";
+</script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=3"></script>
+</body>
+</html>

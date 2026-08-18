@@ -1,0 +1,14 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.DS_Store
+uploads/*
+!uploads/.gitkeep
+resume_analyzer.db
+README.md
+PROJECT_REPORT.md
+generate_ppt.py
+*.pptx
+*.pdf
